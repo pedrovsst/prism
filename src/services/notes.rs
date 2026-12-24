@@ -140,7 +140,7 @@ impl Notes {
         let task = |id, text: &str, done| Task { id, text: text.into(), done };
         self.data.tasks = vec![task(1, "Terminar a apresentação", false), task(2, "Comprar café", false), task(3, "Responder o Rafa", true)];
         let note = |id, text: &str| Note { id, text: text.into(), edited: now() };
-        self.data.notes = vec![note(4, "Ideias para o vídeo\n\n- abertura com a ilha\n- mostrar o vidro mudando\n- fechar com a música"), note(5, "Lista de livros\nO Hobbit"), note(6, "Senha do wifi da praia")];
+        self.data.notes = vec![note(4, "Ideias para o vídeo\n\n- abertura com a ilha\n- mostrar o vidro mudando\n- fechar com a música"), note(5, "Lista de livros\nO Hobbit"), note(6, "Receita do pão de queijo")];
         self.save_at = None;
     }
 }

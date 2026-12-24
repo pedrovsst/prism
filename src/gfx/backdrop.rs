@@ -235,12 +235,19 @@ impl Backdrop {
     /// Foto da tela pelo GDI. Mais lenta, mas funciona sempre.
     fn grab_gdi(&mut self, ctx: &ID3D11DeviceContext, origin: (i32, i32)) -> Result<()> {
         let (w, h) = self.down[0].size;
-        let data = screenshot(RECT {
-            left: origin.0,
-            top: origin.1,
-            right: origin.0 + w as i32,
-            bottom: origin.1 + h as i32,
-        })?;
+        #[cfg(debug_assertions)]
+        let staged = crate::shots::backdrop(w, h);
+        #[cfg(not(debug_assertions))]
+        let staged = None;
+        let data = match staged {
+            Some(d) => d,
+            None => screenshot(RECT {
+                left: origin.0,
+                top: origin.1,
+                right: origin.0 + w as i32,
+                bottom: origin.1 + h as i32,
+            })?,
+        };
         unsafe { ctx.UpdateSubresource(&self.down[0].tex, 0, None, data.as_ptr() as _, w * 4, 0) };
         Ok(())
     }

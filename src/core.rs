@@ -63,6 +63,9 @@ pub struct Core {
     pub levels: Levels,
     pub bands: [f32; 5],
     cover: Option<(Arc<ColorImage>, TextureHandle)>,
+    /// Música inventada das fotos de teste
+    #[cfg(debug_assertions)]
+    pub demo: Option<Track>,
     // Pedidos das abas, atendidos pela ilha
     pub go: Option<Tab>,
     pub ask_browse: bool,
@@ -98,6 +101,8 @@ impl Core {
             levels: Levels::default(),
             bands: [0.0; 5],
             cover: None,
+            #[cfg(debug_assertions)]
+            demo: None,
             go: None,
             ask_browse: false,
             ask_quit: false,
@@ -115,6 +120,13 @@ impl Core {
         self.sources = media.sources;
         self.levels = self.audio.levels();
         self.bands = self.audio.bands();
+        #[cfg(debug_assertions)]
+        if let Some(t) = &self.demo {
+            self.track = Some(t.clone());
+            self.sources.clear();
+            let t = ctx.input(|i| i.time) as f32;
+            self.bands = std::array::from_fn(|i| 0.45 + 0.4 * (t * (5.0 + i as f32 * 1.7) + i as f32).sin());
+        }
         let img = self.track.as_ref().and_then(|t| t.cover.clone());
         let same = match (&self.cover, &img) {
             (Some((old, _)), Some(new)) => Arc::ptr_eq(old, new),

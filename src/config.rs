@@ -241,6 +241,10 @@ fn merge(saved: &str) -> Config {
     cfg.theme_slots.resize(6, None);
     cfg.alpha = cfg.alpha.clamp(0.5, 1.0);
     cfg.scale = cfg.scale.clamp(0.8, 1.4);
+    #[cfg(debug_assertions)]
+    if let Some(z) = crate::shots::zoom() {
+        cfg.scale = z;
+    }
     cfg.pomodoro_minutes = cfg.pomodoro_minutes.clamp(1, 180);
     cfg.break_minutes = cfg.break_minutes.clamp(1, 60);
     cfg.long_break_minutes = cfg.long_break_minutes.clamp(1, 90);

@@ -56,7 +56,8 @@ impl Finder {
 
     #[cfg(debug_assertions)]
     pub fn demo(&self, title: &str, artist: &str) {
-        let lines = (0..40).map(|i| (i as f64 * 6.0, format!("Linha de exemplo número {}", i + 1))).collect();
+        let verses = ["A maré subiu devagar", "e levou a noite embora", "A cidade virou vidro", "do outro lado da janela", "O sol se parte em cores", "na borda de cada onda", "Fica mais um pouco", "que a ilha ainda brilha"];
+        let lines = (0..40).map(|i| (i as f64 * 6.0, verses[i % verses.len()].to_string())).collect();
         *self.0.lock().unwrap() = (format!("{artist}\n{title}"), Lyrics::Synced(lines));
     }
 }

@@ -1235,7 +1235,7 @@ impl App {
             _ => {}
         }
         if self.tab == Tab::Search {
-            self.search.demo("cal");
+            self.search.demo("12*8 + 4");
         }
     }
 

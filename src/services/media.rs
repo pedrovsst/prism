@@ -66,6 +66,29 @@ impl Track {
     pub fn fake(pos: f64, at: f64, dur: f64, playing: bool) -> Self {
         Self { pos, at, dur, playing, ..Default::default() }
     }
+
+    /// Música inventada para as fotos de teste, com a capa lida de um arquivo.
+    #[cfg(debug_assertions)]
+    pub fn demo(cover: Option<&std::path::Path>) -> Self {
+        let cover = cover.and_then(|p| image::open(p).ok()).map(|i| {
+            let i = i.resize_to_fill(COVER_PX, COVER_PX, image::imageops::FilterType::Triangle).to_rgba8();
+            Arc::new(ColorImage::from_rgba_unmultiplied([COVER_PX as usize; 2], i.as_raw()))
+        });
+        Self {
+            title: "Maré alta".into(),
+            artist: "Orla".into(),
+            album: "Vidro e sal".into(),
+            playing: true,
+            dur: 214.0,
+            palette: cover.as_ref().map_or(vec![], |c| palette(c.pixels())),
+            cover,
+            shuffle: Some(true),
+            repeat: Some(Repeat::Off),
+            source: "Exemplo".into(),
+            pos: 83.0,
+            at: now(),
+        }
+    }
 }
 
 #[derive(Clone, Default)]

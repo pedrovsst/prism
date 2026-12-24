@@ -10,6 +10,11 @@ use windows::core::{HSTRING, w};
 
 /// Canto de cima, à esquerda, de uma janela com `width` pixels centralizada no monitor principal.
 pub fn top_center(width: i32) -> (i32, i32) {
+    // Nas fotos com fundo próprio a janela fica fora da tela, para não atrapalhar quem usa o PC
+    #[cfg(debug_assertions)]
+    if crate::shots::staged() {
+        return (-width - 200, 0);
+    }
     unsafe { ((GetSystemMetrics(SM_CXSCREEN) - width) / 2, 0) }
 }
 
