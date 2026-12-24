@@ -54,7 +54,7 @@ impl Live {
         let size = App::window_size(scale as f32);
         let (x, y) = system::top_center(size.0 as i32);
         let attrs = Window::default_attributes()
-            .with_title("Ilha")
+            .with_title(system::window_title())
             .with_inner_size(winit::dpi::PhysicalSize::new(size.0, size.1))
             .with_position(winit::dpi::PhysicalPosition::new(x, y))
             .with_decorations(false)

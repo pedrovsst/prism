@@ -366,14 +366,54 @@ pub fn focus(hwnd: HWND) {
     }
 }
 
-/// Impede duas ilhas ao mesmo tempo. Devolve false se já existe uma aberta.
-pub fn only_one() -> bool {
-    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
-    use windows::Win32::System::Threading::CreateMutexW;
-    unsafe {
-        // O Windows solta a trava sozinho quando o programa fecha
-        CreateMutexW(None, false, w!("Local\\ilha-dinamica-rust")).is_err() || GetLastError() != ERROR_ALREADY_EXISTS
+/// Nome da janela, que também identifica a ilha aberta. Nos testes muda, para não mexer na do usuário.
+pub fn window_title() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(tag) = std::env::var("ISLAND_TROCA") {
+        return format!("Ilha {tag}");
     }
+    "Ilha".into()
+}
+
+/// Pede para as outras ilhas abertas fecharem, como se o usuário escolhesse "Sair da ilha".
+fn close_others() {
+    let title = HSTRING::from(window_title());
+    let mut last = None;
+    unsafe {
+        while let Ok(w) = FindWindowExW(None, last, None, &title) {
+            last = Some(w);
+            let mut pid = 0;
+            GetWindowThreadProcessId(w, Some(&mut pid));
+            let ours = super::audio::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with("island.exe"));
+            if ours && pid != std::process::id() {
+                let _ = PostMessageW(Some(w), WM_CLOSE, Default::default(), Default::default());
+            }
+        }
+    }
+}
+
+/// Garante uma ilha só: a que está abrindo substitui a que já estava aberta. Devolve false se a
+/// antiga não fechar.
+pub fn take_over() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::CreateMutexW;
+    let name = HSTRING::from(format!("Local\\{}-dinamica-rust", window_title().to_lowercase()));
+    // Uma gravação em andamento leva alguns segundos para ser salva
+    for turn in 0..80 {
+        unsafe {
+            // O Windows solta a trava sozinho quando o programa fecha
+            let Ok(lock) = CreateMutexW(None, false, &name) else { return true };
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                return true;
+            }
+            let _ = CloseHandle(lock);
+        }
+        if turn % 10 == 0 {
+            close_others();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
 }
 
 // ---------- som ----------

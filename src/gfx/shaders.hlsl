@@ -73,7 +73,7 @@ cbuffer Pane : register(b1) {
     float4 uLook;                  // saturação, escurecer fundo claro, contorno, brilho de cima
     float4 uFx;                    // película, aurora, sombra, opacidade
     float4 uGlow0; float4 uGlow1; float4 uGlow2;
-    float4 uDrop;                  // gota: véu, quanto mostra do fundo, ondulação líquida, luz (1) ou escuro (0)
+    float4 uDrop;                  // ilha: alcance da sombra (px); gota: véu. Depois: quanto mostra do fundo, ondulação líquida, luz (1) ou escuro (0)
     float4 uFill;                  // cor de destaque da gota; a = força
 };
 struct PaneV { float4 pos : SV_Position; };
@@ -157,10 +157,12 @@ float4 PsPane(PaneV v) : SV_Target {
     // Sombra macia, só das formas (a borda da tela não projeta sombra)
     float shade = 0;
     if (uFx.z > 0 && d > -1.5) {
-        float s = max(blobs(p - float2(0, 3 * uPpp)), 0) / (15 * uPpp);
-        shade = uFx.z * exp(-s * s * 1.6 - s * 0.9);
-        float c = max(blobs(p - float2(0, 1.5 * uPpp)), 0) / (4 * uPpp);
-        shade = max(shade, uFx.z * 0.8 * exp(-c * c));
+        // (1 - t)^3 chega a zero já deitada: a sombra some antes do fim da janela, sem degrau
+        float out_ = max(blobs(p - float2(0, 2.5 * uPpp)), 0);
+        float far = 1 - saturate(out_ / uDrop.x), close = 1 - saturate(out_ / (uDrop.x * 0.32));
+        shade = uFx.z * (0.72 * far * far * far + 0.28 * close * close * close);
+        // Pontilhado menor que um nível de cor, para o degradê não formar faixas
+        if (shade > 0) shade = max(shade + (hash(p) - 0.5) / 255, 0);
     }
     float cover = saturate(0.5 - d);
     if (cover <= 0) return float4(0, 0, 0, shade) * uFx.w;
@@ -189,7 +191,10 @@ float4 PsPane(PaneV v) : SV_Target {
     float3 c = tint.rgb;
     float lit = 0;
     if (uBack > 0.5) {
-        float k = uOptic.z, clear = uOptic.w * 0.85 * (1 - smoothstep(0.15, 0.75, m));
+        float k = uOptic.z;
+        // Nítido só na faixa que entorta. No meio o desfoque protege o texto da ilha, e bem na
+        // beirada a imagem é tão esticada que nítida viraria risco
+        float clear = uOptic.w * (0.12 + 0.70 * smoothstep(0.0, 0.2, m) * (1 - smoothstep(0.3, 0.8, m)));
         c.r = behind(p + off, clear).r;
         c.g = behind(p + off * (1 - k), clear).g;
         c.b = behind(p + off * (1 - 2 * k), clear).b;

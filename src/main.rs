@@ -18,7 +18,8 @@ fn main() {
     if std::env::args().any(|a| a == "--reaberta") {
         std::thread::sleep(std::time::Duration::from_millis(900));
     }
-    if std::env::var_os("ISLAND_TESTE").is_none() && !services::system::only_one() {
+    if std::env::var_os("ISLAND_TESTE").is_none() && !services::system::take_over() {
+        services::system::error_box("A ilha que já estava aberta não quis fechar. Saia dela e tente de novo.");
         return;
     }
     if let Err(e) = shell::run() {

@@ -1020,7 +1020,8 @@ impl App {
         let out = &mut self.out;
         out.quit = self.core.ask_quit;
         out.awake = glassy;
-        out.blur = cfg.glass_theme.blur;
+        // Um pouco além do escolhido: texto atrás da ilha não pode competir com o dela
+        out.blur = cfg.glass_theme.blur + 0.55 * cfg.glass_theme.blur.min(1.0);
         out.source = match (cfg.glass, cfg.in_captures) {
             (false, _) => Source::Off,
             (_, true) => Source::Still,
@@ -1046,11 +1047,11 @@ impl App {
             let w = if self.core.cfg.idle == Idle::Escondida { 220.0 } else { self.w.to + 8.0 };
             parts.push((Rect::from_min_max(pos2(WIN.x / 2.0 - w / 2.0, 0.0), pos2(WIN.x / 2.0 + w / 2.0, self.h.to.max(1.0) + 3.0)), 3.0));
         } else {
-            let room = if self.open || !settled { SHADOW * 0.85 } else { 20.0 };
+            let room = glass::shadow_reach(if settled { now.height() } else { now.height().max(end.height()) });
             let all = if settled { now } else { now.union(end) };
             parts.push((all.expand(room), room));
             if let Some((b, _)) = self.bubble() {
-                parts.push((b.expand(14.0), 14.0));
+                parts.push((b.expand(room), room));
             }
             if let Some(m) = menu {
                 parts.push((m.expand(SHADOW * 0.8), 30.0));

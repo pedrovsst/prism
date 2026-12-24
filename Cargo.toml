@@ -71,8 +71,11 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+# Sem dados de depuracao: a pasta target fica varias vezes menor
 [profile.dev]
 opt-level = 1
+debug = false
+incremental = false
 
 [profile.dev.package."*"]
 opt-level = 2

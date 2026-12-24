@@ -54,6 +54,9 @@ impl Draw {
         (0..3).for_each(|i| p.bub_r[i] *= k);
         p.optic[0] *= k;
         p.optic[1] *= k;
+        if p.geom[3] == 0.0 {
+            p.drop[0] *= k; // na ilha é uma distância; na gota, uma transparência
+        }
         p
     }
 }
@@ -113,6 +116,16 @@ pub enum Anchor {
     Free,
 }
 
+/// Até onde vai a sombra de uma ilha com esta altura: curta na pílula, mais larga no painel.
+fn shadow_size(height: f32) -> f32 {
+    (10.0 + height * 0.10).clamp(13.0, 26.0)
+}
+
+/// Espaço que a janela precisa deixar em volta para a sombra terminar sozinha, sem ser cortada.
+pub fn shadow_reach(height: f32) -> f32 {
+    shadow_size(height) + 5.0
+}
+
 /// O corpo da ilha.
 pub fn island(r: Rect, radius: f32, anchor: Anchor, bubbles: &[Bubble], m: &Material, shadow: f32, opacity: f32) -> Shape {
     let mut area = r.expand(SHADOW);
@@ -132,9 +145,9 @@ pub fn island(r: Rect, radius: f32, anchor: Anchor, bubbles: &[Bubble], m: &Mate
         tint2: rgba(m.tint2, if m.solid { 1.0 } else { m.cover }),
         optic: [bezel, bezel * 0.6 * m.bend, m.prism, m.crisp],
         look: [m.saturation, m.dim, m.shine, if m.solid { 0.0 } else { 0.075 * m.shine }],
-        fx: [m.film, m.aurora, shadow * if m.light { 0.10 } else { 0.15 }, opacity],
+        fx: [m.film, m.aurora, shadow * if m.light { 0.13 } else { 0.19 }, opacity],
         glow: m.glow.map(|c| rgba(c, 1.0)),
-        drop: [0.0, 0.0, m.flow, m.light as u8 as f32],
+        drop: [shadow_size(r.height()), 0.0, m.flow, m.light as u8 as f32],
         ..Default::default()
     };
     for (i, (b, radius)) in bubbles.iter().take(2).enumerate() {
