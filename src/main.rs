@@ -1,4 +1,4 @@
-//! Ilha dinâmica para Windows, com vidro líquido de verdade: a tela atrás dela entorta na borda.
+//! Prism: ilha dinâmica para Windows, com vidro líquido de verdade: a tela atrás dela entorta na borda.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
@@ -19,10 +19,13 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_millis(900));
     }
     if std::env::var_os("ISLAND_TESTE").is_none() && !services::system::take_over() {
-        services::system::error_box("A ilha que já estava aberta não quis fechar. Saia dela e tente de novo.");
+        services::system::error_box("O Prism que já estava aberto não quis fechar. Saia dele e tente de novo.");
         return;
     }
+    if !cfg!(debug_assertions) && std::env::var_os("ISLAND_TESTE").is_none() {
+        services::system::rename_autostart();
+    }
     if let Err(e) = shell::run() {
-        services::system::error_box(&format!("A ilha não conseguiu abrir.\n\n{e}"));
+        services::system::error_box(&format!("O Prism não conseguiu abrir.\n\n{e}"));
     }
 }

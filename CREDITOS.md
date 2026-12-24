@@ -24,7 +24,19 @@ foram adaptados de [liquid-glass-skill](https://github.com/xenitV1/liquid-glass-
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
 > OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## Outros
+## Fórmulas do vidro
 
-- Ícones: [Lucide](https://lucide.dev), licença ISC.
-- Letras sincronizadas: [lrclib.net](https://lrclib.net), serviço aberto.
+- União redonda entre duas formas: [hg_sdf](https://mercury.sexy/hg_sdf/), do grupo Mercury, licença MIT.
+- Caixa arredondada e paleta de cores em cosseno: explicadas nos artigos de [Inigo Quilez](https://iquilezles.org).
+
+## Ícones
+
+[Lucide](https://lucide.dev), licença ISC.
+
+## Letras de música
+
+Nenhuma letra acompanha o projeto. Quando a letra está ligada, o programa consulta o serviço aberto [lrclib.net](https://lrclib.net). A música e os versos das fotos foram inventados.
+
+## Bibliotecas
+
+Nomes, autores e textos das licenças de tudo que vai dentro do `Prism.exe`: [docs/licencas.txt](docs/licencas.txt).

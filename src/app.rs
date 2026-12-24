@@ -496,6 +496,12 @@ impl App {
             }
             self.seen.copies = copies;
         }
+        if !self.seen.started && crate::config::first_time() {
+            // Parada ela é só um risquinho no topo: na primeira vez, diz onde está
+            let text = "Oi! Eu fico aqui em cima. Passe o mouse e clique".into();
+            self.core.toast(Toast { icon: Icon::MousePointerClick, text, color: None, open: None, born: now, secs: 10.0 });
+            self.core.cfg.save();
+        }
         self.seen.started = true;
         if self.core.toast.as_ref().is_some_and(|t| t.left() <= 0.0) {
             self.core.toast = None;
@@ -961,7 +967,7 @@ impl App {
         if self.open {
             v.push((Icon::ChevronUp, "Recolher", 4));
         }
-        v.push((Icon::LogOut, "Sair da ilha", 5));
+        v.push((Icon::LogOut, "Sair do Prism", 5));
         v
     }
 

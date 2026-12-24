@@ -214,7 +214,7 @@ fn build(query: &str, core: &Core) -> Vec<Hit> {
     }
     for (tab, icon, name, _) in TABS {
         if let Some(s) = score(&plain(name), &key) {
-            named.push((s + 1, hit(icon, name.into(), "Aba da ilha", Act::Tab(tab))));
+            named.push((s + 1, hit(icon, name.into(), "Aba do Prism", Act::Tab(tab))));
         }
     }
     for (p, name, icon) in [

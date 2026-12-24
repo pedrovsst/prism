@@ -1,43 +1,21 @@
-<p align="center"><img src="docs/capa.jpg" alt="Ilha: ilha dinâmica de vidro líquido" width="100%"></p>
+<p align="center"><img src="docs/capa.jpg" alt="Prism: ilha dinâmica de vidro líquido" width="100%"></p>
 
 <p align="center">
-  Uma ilha dinâmica para Windows, feita em Rust.<br>
+  <b>Prism</b> é uma ilha dinâmica para Windows, feita em Rust.<br>
   O vidro é de verdade: o que está atrás dela entorta na borda, ao vivo.
 </p>
 
 <p align="center"><img src="docs/ilha.webp" alt="A ilha abrindo o player, a busca e o timer" width="800"></p>
 
+<p align="center"><b><a href="https://github.com/pedrovsst/prism/releases/latest/download/Prism.exe">Baixar o Prism.exe</a></b><br>Windows 10 (versão 2004 ou mais nova) e 11, 64 bits</p>
+
 ## Começar
 
-**1. Prepare o PC** (só na primeira vez). Instale o Rust e o compilador da Microsoft, que ocupa alguns GB:
+1. Baixe e abra o arquivo. Ele não instala nada.
+2. O Windows pode avisar que não conhece o programa, porque ele não tem assinatura digital. Se aparecer, clique em **Mais informações** e em **Executar assim mesmo**.
+3. Passe o mouse no topo da tela e clique.
 
-```powershell
-winget install --id Rustlang.Rustup -e
-```
-
-```powershell
-winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-
-**2. Baixe o projeto.** Abra um PowerShell novo e rode. Como o repositório é privado, o Git pede para entrar na conta:
-
-```powershell
-git clone https://github.com/pedrovsst/ilha-rust
-```
-
-```powershell
-cd ilha-rust
-```
-
-**3. Compile e abra.** A primeira vez leva uns 2 minutos. As próximas, uns 15 segundos.
-
-```powershell
-cargo run --release
-```
-
-O programa pronto fica em `target\release\island.exe`. Depois disso, é só dar dois cliques nele.
-
-Para ela abrir junto com o Windows, ligue a opção em **Ajustes › Ilha**.
+Para ela abrir junto com o Windows, ligue a opção em **Ajustes › Ilha**. Para remover, desligue essa opção, saia do Prism e apague o arquivo.
 
 ## Usar
 
@@ -70,7 +48,7 @@ Para ela abrir junto com o Windows, ligue a opção em **Ajustes › Ilha**.
   </tr>
   <tr>
     <td><img src="docs/foco.jpg" alt="Aba Foco"><br><b>Foco.</b> Pomodoro com pausas, pausa longa e contagem do dia.</td>
-    <td><img src="docs/assistente.jpg" alt="Aba Assistente"><br><b>Assistente.</b> Conversa com um modelo no próprio PC (Ollama) ou com o Claude.</td>
+    <td><img src="docs/assistente.jpg" alt="Aba Assistente"><br><b>Assistente.</b> Conversa com um modelo no próprio PC, pelo Ollama, ou com o Claude, usando a sua chave.</td>
   </tr>
 </table>
 
@@ -97,13 +75,40 @@ São 16 prontos, mais 6 espaços para os seus. Dá para ajustar cor, desfoque, c
 
 ## Bom saber
 
+- **Ainda em teste:** até agora só rodou em um PC, com Windows 10 e placa AMD. Se algo sair estranho no seu, me conta.
 - **Prints e gravações:** a ilha não aparece neles, porque é assim que ela enxerga o que está atrás. Para mudar, use **Ajustes › Ilha › Aparecer em prints e gravações**.
 - **Internet:** a letra consulta o site lrclib.net, só quando está ligada. O assistente só sai do PC se você escolher o Claude.
-- **Seus dados** ficam em `%USERPROFILE%\.island`, fora deste repositório. A chave do Claude, se você usar, fica ali escrita sem senha: não compartilhe essa pasta.
+- **Seus dados** ficam só no seu PC, na pasta `%USERPROFILE%\.island`. A chave do Claude, se você usar, fica ali escrita sem senha: não compartilhe essa pasta.
 
-## Mexer no código
+## Compilar você mesmo
 
-Saia da ilha, mude o arquivo, salve e rode `cargo run --release` de novo.
+Só precisa disto quem quer mexer no código. Instale o Rust e o compilador da Microsoft, que ocupa alguns GB:
+
+```powershell
+winget install --id Rustlang.Rustup -e
+```
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Abra um PowerShell novo, baixe o projeto e rode:
+
+```powershell
+git clone https://github.com/pedrovsst/prism
+```
+
+```powershell
+cd prism
+```
+
+```powershell
+cargo run --release
+```
+
+A primeira vez leva alguns minutos. As próximas, uns 15 segundos. O programa fica em `target\release\Prism.exe`.
+
+Para mudar algo, saia do Prism, edite o arquivo, salve e rode o último comando de novo.
 
 | Quero mudar | Abra |
 |---|---|
@@ -122,4 +127,6 @@ Outros comandos úteis:
 
 ## Créditos
 
-A técnica da borda do vidro e os ícones têm licença livre. Os avisos estão em [CREDITOS.md](CREDITOS.md).
+© 2026 pedrovsst. A técnica da borda do vidro, os ícones e as bibliotecas têm licença livre, listadas em [CREDITOS.md](CREDITOS.md).
+
+Projeto pessoal e independente, sem ligação com as empresas e marcas citadas aqui.

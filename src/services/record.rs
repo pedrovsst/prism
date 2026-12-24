@@ -436,10 +436,16 @@ mod tests {
     /// Grava dois segundos da tela de verdade e lê de volta.
     #[test]
     fn records_a_playable_video() {
-        let path: PathBuf = std::env::temp_dir().join("ilha-teste.mp4");
+        let path: PathBuf = std::env::temp_dir().join("prism-teste.mp4");
+        let _ = std::fs::remove_file(&path);
         let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
+        let (flag, file) = (stop.clone(), path.clone());
         std::thread::spawn(move || {
+            // Conta a partir do arquivo criado: com o PC ocupado, abrir a placa de vídeo pode demorar
+            let limit = Instant::now() + Duration::from_secs(20);
+            while !file.exists() && Instant::now() < limit {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             std::thread::sleep(Duration::from_secs(2));
             flag.store(true, Ordering::Relaxed);
         });

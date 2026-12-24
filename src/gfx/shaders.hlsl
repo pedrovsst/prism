@@ -109,10 +109,13 @@ float shape(float2 p) {
     return uGeom.z > 0.5 ? join(d, p.y, uGeom.y) : d;
 }
 
+// Número "sorteado" de 0 a 1, sempre o mesmo para o mesmo ponto: embaralha os bits das coordenadas
 float hash(float2 p) {
-    p = frac(p * float2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return frac(p.x * p.y);
+    uint2 k = asuint(p);
+    uint n = k.x * 0x9E3779B1u ^ (k.y + 0x6A09E667u) * 0xB7E15163u;
+    n = (n ^ (n >> 15)) * 0x3243F6A9u;
+    n = (n ^ (n >> 13)) * 0x5A827999u;
+    return ((n ^ (n >> 16)) >> 8) / 16777216.0;
 }
 float noise(float2 p) {
     float2 i = floor(p), f = frac(p), u = f * f * (3 - 2 * f);

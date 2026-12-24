@@ -81,6 +81,8 @@ pub fn before(app: &mut App, ctx: &Context) {
     ctx.request_repaint();
     if !s.ready {
         s.ready = true;
+        // As fotos não dependem do que está aberto no PC
+        app.core.cfg.hide_fullscreen = false;
         app.core.demo = Some(crate::services::media::Track::demo(std::env::var_os("ISLAND_COVER").map(PathBuf::from).as_deref()));
         app.core.clips.demo();
         app.core.notes.demo();

@@ -194,6 +194,11 @@ pub fn folder() -> PathBuf {
     PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(".island")
 }
 
+/// Ninguém usou o programa neste PC ainda.
+pub fn first_time() -> bool {
+    !folder().join("config.json").exists()
+}
+
 /// Grava num arquivo temporário e troca, para nunca deixar um JSON pela metade.
 pub fn save_json<T: Serialize>(name: &str, value: &T) {
     let path = folder().join(name);

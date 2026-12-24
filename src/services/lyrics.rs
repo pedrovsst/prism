@@ -66,7 +66,7 @@ fn fetch(title: &str, artist: &str, album: &str, dur: f64) -> Lyrics {
     let ask = |with_album: bool| {
         let mut req = ureq::get("https://lrclib.net/api/get")
             .timeout(Duration::from_secs(10))
-            .set("User-Agent", "ilha-dinamica (app pessoal)")
+            .set("User-Agent", "prism (app pessoal)")
             .query("track_name", clean(title))
             .query("artist_name", artist);
         if with_album {

@@ -35,7 +35,7 @@ impl Region {
 pub fn apply_region(hwnd: HWND, region: &Region, only_if_growing: bool) -> bool {
     thread_local!(static LAST: RefCell<Region> = const { RefCell::new(Region(Vec::new())) });
     LAST.with_borrow_mut(|last| {
-        if last == region || std::env::var_os("NO_RGN").is_some() {
+        if last == region {
             return true;
         }
         let (a, b) = (region.bounds(), last.bounds());
@@ -85,7 +85,7 @@ pub fn wait_for_screen() {
 
 pub fn error_box(text: &str) {
     unsafe {
-        MessageBoxW(None, &HSTRING::from(text), w!("Ilha"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &HSTRING::from(text), w!("Prism"), MB_OK | MB_ICONERROR);
     }
 }
 
@@ -121,7 +121,7 @@ pub fn cursor() -> (i32, i32) {
 
 // ---------- pastas e datas ----------
 
-/// Pasta da ilha dentro de Imagens ou Vídeos, criada se faltar.
+/// Pasta do Prism dentro de Imagens ou Vídeos, criada se faltar.
 pub fn media_folder(kind: &str) -> std::path::PathBuf {
     use windows::Win32::UI::Shell::{FOLDERID_Pictures, FOLDERID_Videos, KF_FLAG_CREATE, SHGetKnownFolderPath};
     let id = if kind == "Videos" { &FOLDERID_Videos } else { &FOLDERID_Pictures };
@@ -132,7 +132,7 @@ pub fn media_folder(kind: &str) -> std::path::PathBuf {
             s
         })
     };
-    let base = base.map_or_else(crate::config::folder, Into::into).join("Ilha");
+    let base = base.map_or_else(crate::config::folder, Into::into).join("Prism");
     let _ = std::fs::create_dir_all(&base);
     base
 }
@@ -236,6 +236,8 @@ use windows::core::PCWSTR;
 
 const THEME_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_NAME: PCWSTR = w!("Prism");
+const OLD_RUN_NAME: PCWSTR = w!("Ilha");
 
 /// O Windows está no tema escuro?
 pub fn windows_dark() -> bool {
@@ -266,9 +268,20 @@ pub fn set_windows_dark(dark: bool) {
     }
 }
 
-/// A ilha abre junto com o Windows?
+fn runs_at_login(name: PCWSTR) -> bool {
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, name, RRF_RT_REG_SZ, None, None, None).is_ok() }
+}
+
+/// O Prism abre junto com o Windows?
 pub fn autostart() -> bool {
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Ilha"), RRF_RT_REG_SZ, None, None, None).is_ok() }
+    runs_at_login(RUN_NAME)
+}
+
+/// Quem ligou "Abrir com o Windows" quando o programa se chamava Ilha continua com a opção ligada.
+pub fn rename_autostart() {
+    if runs_at_login(OLD_RUN_NAME) && set_autostart(true).is_ok() {
+        let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, OLD_RUN_NAME) };
+    }
 }
 
 pub fn set_autostart(on: bool) -> Result<(), String> {
@@ -276,9 +289,9 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
         let r = if on {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let cmd: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
-            RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Ilha"), REG_SZ.0, Some(cmd.as_ptr() as _), cmd.len() as u32 * 2)
+            RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME, REG_SZ.0, Some(cmd.as_ptr() as _), cmd.len() as u32 * 2)
         } else {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Ilha"))
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME)
         };
         r.ok().map_err(|e| format!("O Windows não deixou mudar: {e}"))
     }
@@ -371,47 +384,66 @@ pub fn focus(hwnd: HWND) {
     }
 }
 
-/// Nome da janela, que também identifica a ilha aberta. Nos testes muda, para não mexer na do usuário.
-pub fn window_title() -> String {
+/// Nome atual e o que o programa já teve, com o arquivo de cada um. Uma versão antiga também precisa sair.
+const NAMES: [(&str, &str); 2] = [("Prism", "prism.exe"), ("Ilha", "island.exe")];
+
+/// Nos testes o nome muda, para não mexer no programa do usuário.
+fn tagged(name: &str) -> String {
     #[cfg(debug_assertions)]
     if let Ok(tag) = std::env::var("ISLAND_TROCA") {
-        return format!("Ilha {tag}");
+        return format!("{name} {tag}");
     }
-    "Ilha".into()
+    name.into()
 }
 
-/// Pede para as outras ilhas abertas fecharem, como se o usuário escolhesse "Sair da ilha".
+/// Nome da janela, que também identifica o programa aberto.
+pub fn window_title() -> String {
+    tagged(NAMES[0].0)
+}
+
+/// Pede para os outros abertos fecharem, como se o usuário escolhesse "Sair do Prism".
 fn close_others() {
-    let title = HSTRING::from(window_title());
-    let mut last = None;
-    unsafe {
-        while let Ok(w) = FindWindowExW(None, last, None, &title) {
-            last = Some(w);
-            let mut pid = 0;
-            GetWindowThreadProcessId(w, Some(&mut pid));
-            let ours = super::audio::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with("island.exe"));
-            if ours && pid != std::process::id() {
-                let _ = PostMessageW(Some(w), WM_CLOSE, Default::default(), Default::default());
+    for (name, file) in NAMES {
+        let title = HSTRING::from(tagged(name));
+        let mut last = None;
+        unsafe {
+            while let Ok(w) = FindWindowExW(None, last, None, &title) {
+                last = Some(w);
+                let mut pid = 0;
+                GetWindowThreadProcessId(w, Some(&mut pid));
+                let ours = super::audio::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with(file));
+                if ours && pid != std::process::id() {
+                    let _ = PostMessageW(Some(w), WM_CLOSE, Default::default(), Default::default());
+                }
             }
         }
     }
 }
 
-/// Garante uma ilha só: a que está abrindo substitui a que já estava aberta. Devolve false se a
-/// antiga não fechar.
+/// Garante um só: o que está abrindo substitui o que já estava aberto. Devolve false se o
+/// antigo não fechar.
 pub fn take_over() -> bool {
     use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
     use windows::Win32::System::Threading::CreateMutexW;
-    let name = HSTRING::from(format!("Local\\{}-dinamica-rust", window_title().to_lowercase()));
+    let names = NAMES.map(|n| HSTRING::from(format!("Local\\{}-dinamica-rust", tagged(n.0).to_lowercase())));
     // Uma gravação em andamento leva alguns segundos para ser salva
     for turn in 0..80 {
         unsafe {
-            // O Windows solta a trava sozinho quando o programa fecha
-            let Ok(lock) = CreateMutexW(None, false, &name) else { return true };
-            if GetLastError() != ERROR_ALREADY_EXISTS {
+            // O Windows solta as travas sozinho quando o programa fecha
+            let mut locks = vec![];
+            let mut free = true;
+            for name in &names {
+                if let Ok(lock) = CreateMutexW(None, false, name) {
+                    free &= GetLastError() != ERROR_ALREADY_EXISTS;
+                    locks.push(lock);
+                }
+            }
+            if free {
                 return true;
             }
-            let _ = CloseHandle(lock);
+            for lock in locks {
+                let _ = CloseHandle(lock);
+            }
         }
         if turn % 10 == 0 {
             close_others();

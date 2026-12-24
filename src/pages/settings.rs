@@ -55,7 +55,7 @@ impl Page {
             icon(ui, *ic, pos2(line.left() + 20.0, line.center().y), 15.0, ink(a));
             text(ui, Rect::from_min_max(pos2(line.left() + 38.0, line.top()), line.max), Align::LEFT, name, 13.0, if i == self.at { Weight::Semi } else { Weight::Normal }, ink(a));
         }
-        if button(ui, rect(r.left(), r.bottom() - 34.0, 150.0, 34.0), "sair", Some(Icon::LogOut), "Sair da ilha", Kind::Glass, true) {
+        if button(ui, rect(r.left(), r.bottom() - 34.0, 150.0, 34.0), "sair", Some(Icon::LogOut), "Sair do Prism", Kind::Glass, true) {
             core.ask_quit = true;
         }
 
@@ -135,7 +135,7 @@ impl Page {
         let line = row(ui, c, y, "Aparecer em prints e gravações", "O vidro passa a usar uma foto do fundo, não a imagem ao vivo");
         changed |= toggle(ui, line, "prints", &mut core.cfg.in_captures);
         let taken = watch.hotkey_taken.load(Ordering::Relaxed);
-        let sub = if taken { "Outro programa já usa esse atalho" } else { "Abre a busca de qualquer lugar. Vale ao reabrir a ilha" };
+        let sub = if taken { "Outro programa já usa esse atalho" } else { "Abre a busca de qualquer lugar. Vale ao reabrir o Prism" };
         let line = row(ui, c, y, "Atalho Ctrl + Alt + Espaço", sub);
         changed |= toggle(ui, line, "atalho", &mut core.cfg.hotkey);
         let line = row(ui, c, y, "Abrir com o Windows", "");

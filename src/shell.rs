@@ -68,7 +68,7 @@ impl Live {
         let window = events.create_window(attrs)?;
         let hwnd = match window.window_handle()?.as_raw() {
             RawWindowHandle::Win32(h) => HWND(h.hwnd.get() as _),
-            _ => return Err("a ilha só roda no Windows".into()),
+            _ => return Err("o Prism só roda no Windows".into()),
         };
         let gpu = Gpu::new(hwnd, size, (x + size.0 as i32 / 2, y))?;
         let mut input = egui_winit::State::new(
@@ -149,7 +149,7 @@ impl ApplicationHandler<Wake> for Shell {
                 self.next = Some(Instant::now());
             }
             Err(e) => {
-                system::error_box(&format!("Não consegui abrir a ilha.\n\n{e}"));
+                system::error_box(&format!("Não consegui abrir o Prism.\n\n{e}"));
                 events.exit();
             }
         }

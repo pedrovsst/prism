@@ -1,7 +1,16 @@
 [package]
-name = "island"
-version = "0.2.0"
+name = "prism"
+version = "0.3.0"
 edition = "2024"
+description = "Ilha dinâmica de vidro líquido para Windows"
+
+[[bin]]
+name = "Prism"
+path = "src/main.rs"
+
+# Ícone e nome dentro do Prism.exe
+[build-dependencies]
+winresource = "0.1"
 
 [dependencies]
 egui = "0.38"
