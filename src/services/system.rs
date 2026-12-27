@@ -328,6 +328,11 @@ fn covers_screen(ours: isize) -> bool {
         if matches!(String::from_utf16_lossy(&class[..n]).as_str(), "WorkerW" | "Progman" | "XamlExplorerHostIslandWindow") {
             return false;
         }
+        // Maximizada comum, com borda ou título: sem barra do Windows na tela ela também cobre tudo, mas não é
+        // tela cheia. Jogos e vídeos tiram a borda da janela
+        if IsZoomed(w).as_bool() && GetWindowLongPtrW(w, GWL_STYLE) as u32 & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0 {
+            return false;
+        }
         let mut r = windows::Win32::Foundation::RECT::default();
         let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         GetWindowRect(w, &mut r).is_ok() && r.left <= 0 && r.top <= 0 && r.right >= sw && r.bottom >= sh

@@ -114,8 +114,8 @@ impl Page {
         }
         let line = row(ui, c, y, "Quando parada", "");
         let mut at = core.cfg.idle as usize;
-        if segmented(ui, rect(line.right() - 250.0, line.center().y - 15.0, 250.0, 30.0), "parada", &["Filete", "Pílula", "Escondida"], &mut at) {
-            core.cfg.idle = [Idle::Filete, Idle::Pilula, Idle::Escondida][at];
+        if segmented(ui, rect(line.right() - 310.0, line.center().y - 15.0, 310.0, 30.0), "parada", &["Filete", "Pílula", "Escondida", "Relógio"], &mut at) {
+            core.cfg.idle = [Idle::Filete, Idle::Pilula, Idle::Escondida, Idle::Relogio][at];
             core.save_soon();
         }
         let line = row(ui, c, y, "Tamanho", "");

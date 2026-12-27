@@ -112,6 +112,15 @@ pub enum Idle {
     Filete,
     Pilula,
     Escondida,
+    /// Hora, data, rede, volume e bateria sempre à vista
+    Relogio,
+}
+
+impl Idle {
+    /// Tem vidro e texto mesmo parada
+    pub fn pill(self) -> bool {
+        matches!(self, Idle::Pilula | Idle::Relogio)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -133,6 +142,8 @@ pub struct Config {
     // ----- só da versão em Rust -----
     pub shape: Shape,
     pub idle: Idle,
+    /// O relógio já foi ligado uma vez por causa do Prism Shell
+    pub clock_offered: bool,
     /// Tamanho da interface, 0.8 a 1.4
     pub scale: f32,
     pub tabs_off: Vec<String>,
@@ -171,6 +182,7 @@ impl Default for Config {
             local_model: "qwen2.5-coder:3b".into(),
             shape: Shape::Notch,
             idle: Idle::Filete,
+            clock_offered: false,
             scale: 1.0,
             tabs_off: vec![],
             open_on_hover: false,
@@ -258,7 +270,14 @@ fn merge(saved: &str) -> Config {
 
 impl Config {
     pub fn load() -> Self {
-        merge(&std::fs::read_to_string(folder().join("config.json")).unwrap_or_default())
+        let mut cfg = merge(&std::fs::read_to_string(folder().join("config.json")).unwrap_or_default());
+        // O Prism Shell esconde a barra do Windows, e o relógio dela passa a ser aqui. Só na primeira vez:
+        // depois vale o que a pessoa escolher nos Ajustes
+        if !cfg.clock_offered && folder().with_file_name(".prism").join("shell.txt").exists() {
+            cfg.clock_offered = true;
+            cfg.idle = Idle::Relogio;
+        }
+        cfg
     }
 
     pub fn save(&self) {

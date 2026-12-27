@@ -9,6 +9,7 @@ use crate::pages::{assistant, clips, focus, home, mixer, notes, search, settings
 use crate::services::audio::Watch as Hear;
 use crate::services::capture::LOUPE;
 use crate::services::media::{Cmd, Track};
+use crate::services::stats as stats_service;
 use crate::services::system::{self, Region};
 use crate::theme::{self, Rgb, Weight, accent, ink, rgba};
 use crate::ui::anim::{Spring, ease_out};
@@ -23,6 +24,8 @@ use windows::Win32::Foundation::HWND;
 
 /// Janela inteira: o maior painel mais o espaço da sombra.
 const WIN: Vec2 = vec2(900.0, 560.0);
+/// Largura do relógio com os ícones, ao lado da música
+const STATUS: f32 = 178.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Tab {
@@ -304,9 +307,11 @@ impl App {
                 Idle::Filete => vec2(96.0, 5.0),
                 Idle::Pilula => vec2(if core.track.is_some() { 196.0 } else { 150.0 }, 32.0),
                 Idle::Escondida => vec2(60.0, 0.0),
+                Idle::Relogio => vec2(if stats_service::battery().is_some() { 268.0 } else { 216.0 }, 28.0),
             },
             Mode::Busy => vec2(if core.recorder.is_some() && core.pomodoro.running() { 176.0 } else { 104.0 }, 32.0),
             Mode::Track => vec2(320.0, 46.0),
+            Mode::Hover if core.cfg.idle == Idle::Relogio => vec2(if core.track.is_some() { 366.0 + STATUS } else { 340.0 }, 48.0),
             Mode::Hover => vec2(if core.track.is_some() { 366.0 } else { 236.0 }, 48.0),
             Mode::Volume => vec2(286.0, 42.0),
             Mode::Toast => {
@@ -580,9 +585,9 @@ impl App {
         let size = self.target(ui, self.mode);
         let max = vec2(WIN.x - 2.0 * SHADOW - 10.0, WIN.y - SHADOW - 20.0);
         (self.w.to, self.h.to) = (size.x.min(max.x), size.y.min(max.y));
-        let filete = self.mode == Mode::Idle && self.core.cfg.idle != Idle::Pilula || self.mode == Mode::Gone;
+        let filete = self.mode == Mode::Idle && !self.core.cfg.idle.pill() || self.mode == Mode::Gone;
         self.y.to = if self.floating() && !filete { 8.0 } else { 0.0 };
-        let pill = matches!(self.mode, Mode::Hover | Mode::Track | Mode::Volume) || (self.mode == Mode::Idle && self.core.cfg.idle == Idle::Pilula);
+        let pill = matches!(self.mode, Mode::Hover | Mode::Track | Mode::Volume) || (self.mode == Mode::Idle && self.core.cfg.idle.pill());
         self.side.to = (pill && self.busy()) as u8 as f32;
         if !self.motion {
             for s in [&mut self.w, &mut self.h, &mut self.y, &mut self.side] {
@@ -807,6 +812,15 @@ impl App {
                 }
             }
             Mode::Busy => self.busy_row(ui, r),
+            Mode::Idle if self.core.cfg.idle == Idle::Relogio => self.status_row(ui, r),
+            Mode::Hover if self.core.cfg.idle == Idle::Relogio => match self.core.track.clone() {
+                Some(t) => {
+                    let (music, status) = r.split_left_right_at_x(r.right() - STATUS);
+                    self.track_row(ui, music, &t);
+                    self.status_row(ui, status);
+                }
+                None => self.status_row(ui, r),
+            },
             Mode::Hover | Mode::Track | Mode::Idle => match self.core.track.clone() {
                 Some(t) => self.track_row(ui, r, &t),
                 None => self.clock_row(ui, r),
@@ -841,6 +855,60 @@ impl App {
                 self.core.media.send(Cmd::Next);
             }
         }
+    }
+
+    /// O canto do relógio do Windows: rede, volume, bateria, data e hora. Com o mouse em cima, dá para clicar.
+    fn status_row(&mut self, ui: &Ui, r: Rect) {
+        let (hour, day) = system::clock();
+        let (big, y) = (r.height() > 40.0, r.center().y);
+        let tight = r.width() < STATUS + 1.0;
+        let net = stats_service::network();
+        let (muted, volume) = (self.core.levels.muted, self.core.levels.master);
+        let mut x = r.left() + if big { 24.0 } else { 18.0 };
+        let gap = if big { 30.0 } else { 22.0 };
+        let size = if big { 18.0 } else { 14.0 };
+        let mut spot = |i: Icon, tip: &str| {
+            let c = pos2(x, y);
+            x += gap;
+            if big { icon_button(ui, c, size, tip, i, tip, 0.85) } else {
+                icon(ui, i, c, size, ink(0.85));
+                false
+            }
+        };
+        let (i, tip) = match net {
+            stats_service::Net::Wifi => (Icon::Wifi, "Redes Wi-Fi"),
+            stats_service::Net::Cable => (Icon::EthernetPort, "Conectado por cabo"),
+            stats_service::Net::Off => (Icon::WifiOff, "Sem rede"),
+        };
+        if spot(i, tip) {
+            self.core.open("ms-availablenetworks:");
+        }
+        let mixer = volume.is_some_and(|v| spot(speaker(v, muted), "Volume"));
+        if let Some((v, plugged)) = stats_service::battery() {
+            let i = match v {
+                _ if plugged => Icon::BatteryCharging,
+                v if v < 0.2 => Icon::BatteryLow,
+                v if v < 0.7 => Icon::BatteryMedium,
+                _ => Icon::BatteryFull,
+            };
+            spot(i, "Bateria");
+            text(ui, rect(x - gap / 2.0, r.top(), 34.0, r.height()), Align::LEFT, &format!("{:.0}%", v * 100.0), 11.0, Weight::Semi, ink(0.8));
+        }
+        if mixer {
+            self.show(Tab::Mixer);
+        }
+        let row = Rect::from_min_max(r.min, pos2(r.right() - if big { 18.0 } else { 14.0 }, r.bottom()));
+        let hour_size = if big { 17.0 } else { 12.5 };
+        if big && tight {
+            text(ui, rect(row.left(), y - 18.0, row.width(), 20.0), Align::RIGHT, &hour, 15.0, Weight::Semi, ink(1.0));
+            text(ui, rect(row.left(), y + 2.0, row.width(), 14.0), Align::RIGHT, &day, 10.5, Weight::Normal, ink(0.62));
+        } else {
+            text(ui, row, Align::RIGHT, &hour, hour_size, Weight::Semi, ink(1.0));
+            let w = text_width(ui, &hour, hour_size, Weight::Semi) + 9.0;
+            text(ui, Rect::from_min_max(row.min, pos2(row.right() - w, row.bottom())), Align::RIGHT, &day, if big { 12.5 } else { 11.5 }, Weight::Normal, ink(0.7));
+        }
+        // A rede não avisa quando muda: confere de vez em quando
+        ui.ctx().request_repaint_after(Duration::from_secs(system::secs_to_next_minute().min(15)));
     }
 
     fn clock_row(&self, ui: &Ui, r: Rect) {

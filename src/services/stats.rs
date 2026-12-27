@@ -295,7 +295,33 @@ fn net_bytes() -> (u64, u64) {
     }
 }
 
-fn battery() -> Option<(f32, bool)> {
+/// Tipo da rede em uso.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Net {
+    Off,
+    Wifi,
+    Cable,
+}
+
+pub fn network() -> Net {
+    use windows::Win32::NetworkManagement::IpHelper::{GetBestInterface, GetIfEntry2, IF_TYPE_IEEE80211, MIB_IF_ROW2};
+    let mut row = MIB_IF_ROW2::default();
+    unsafe {
+        // Só consulta a tabela de rotas do PC: nada é enviado para esse endereço
+        if GetBestInterface(u32::from_ne_bytes([1, 1, 1, 1]), &mut row.InterfaceIndex) != 0 || GetIfEntry2(&mut row).is_err() {
+            return Net::Off;
+        }
+    }
+    if row.OperStatus != IfOperStatusUp {
+        Net::Off
+    } else if row.Type == IF_TYPE_IEEE80211 {
+        Net::Wifi
+    } else {
+        Net::Cable
+    }
+}
+
+pub fn battery() -> Option<(f32, bool)> {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s).ok()? };
     (s.BatteryLifePercent <= 100 && s.BatteryFlag & 128 == 0).then(|| (s.BatteryLifePercent as f32 / 100.0, s.ACLineStatus == 1))

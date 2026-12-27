@@ -157,6 +157,11 @@ impl Media {
             let mut me = Worker { manager: None, watch: None, cover: Cover::default(), chosen: None, tx: events };
             loop {
                 let new = me.read().unwrap_or_default();
+                // O Explorador reiniciado leva junto a ligação com o Windows, sem avisar: ela só passa a não achar
+                // nada. Sem música à vista, a próxima leitura começa do zero
+                if new.track.is_none() {
+                    me.renew();
+                }
                 let missing_cover = new.track.as_ref().is_some_and(|t| t.cover.is_none()) && me.cover.tries < COVER_TRIES;
                 let changed = {
                     let mut old = shared.lock().unwrap();
@@ -270,6 +275,11 @@ impl Worker {
             self.manager = Some(m);
         }
         Ok(self.manager.clone().expect("acabou de criar"))
+    }
+
+    /// Esquece a ligação com o Windows; a próxima leitura pede outra.
+    fn renew(&mut self) {
+        (self.manager, self.watch) = (None, None);
     }
 
     fn session(&mut self) -> Result<Session> {
