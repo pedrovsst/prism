@@ -535,7 +535,10 @@ pub fn open(target: &str) {
 
 /// Abre este mesmo programa com permissão de administrador e espera ele terminar. O Windows pergunta à pessoa.
 pub fn as_admin(args: &str) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
+    std::env::current_exe().is_ok_and(|exe| admin(&exe, args))
+}
+
+pub fn admin(exe: &std::path::Path, args: &str) -> bool {
     let (exe, args) = (HSTRING::from(exe.as_os_str()), HSTRING::from(args));
     let mut x = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,

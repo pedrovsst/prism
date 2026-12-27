@@ -6,15 +6,21 @@ Começou pequeno: eu queria uma ilha dinâmica, igual à do iPhone, para control
 
 <p align="center"><img src="docs/menu.jpg" alt="Menu Iniciar de vidro aberto acima do Dock, com um pôr do sol ao fundo" width="850"></p>
 
-<p align="center"><b><a href="https://github.com/pedrovsst/prism/releases/latest/download/Prism.zip">Baixar o Prism</a></b><br>Windows 10 (versão 2004 ou mais nova) e 11, 64 bits</p>
+<p align="center"><b><a href="https://github.com/pedrovsst/prism/releases/latest/download/Instalar-Prism.exe">Baixar o Prism</a></b><br>Windows 10 (versão 2004 ou mais nova) e 11, 64 bits</p>
 
 ## Como começar
 
-1. Baixe o `Prism.zip` e extraia numa pasta que você não vá apagar. Nada é instalado.
-2. Abra o **PrismCentral.exe** e ligue o que quiser: a **Ilha**, o **Dock e menu**, ou os dois.
-3. O Windows pode reclamar que não conhece o programa, porque eu não pago assinatura digital. Clique em **Mais informações** e em **Executar assim mesmo**.
+1. Baixe e abra o **Instalar-Prism.exe**. O Windows pode reclamar que não conhece o programa, porque eu não pago assinatura digital. Clique em **Mais informações** e em **Executar assim mesmo**.
+2. Clique em **Instalar**.
+3. No **Prism Central**, ligue o que quiser: a **Ilha**, o **Dock e menu**, ou os dois.
 
-Quer só a ilha? Então basta o [Prism.exe](https://github.com/pedrovsst/prism/releases/latest/download/Prism.exe).
+**Já tem uma versão antiga?** O instalador acha e pergunta o que fazer:
+
+- **Atualizar:** troca pela nova e mantém suas configurações.
+- **Começar do zero:** manda a antiga e as configurações para a Lixeira e instala limpo.
+- **Remover:** tira o Prism do PC.
+
+Prefere sem instalar? Tem o [Prism.zip](https://github.com/pedrovsst/prism/releases/latest/download/Prism.zip), é só extrair e abrir o `PrismCentral.exe`. Quer só a ilha? Então basta o [Prism.exe](https://github.com/pedrovsst/prism/releases/latest/download/Prism.exe).
 
 > **Não se assuste:** com o Dock ligado, a barra do Windows some, porque ele fica no lugar dela. Ela volta quando você desliga o Dock no Prism Central. Se algo travar e ela não voltar, rode `PrismShell.exe --restaurar`.
 
@@ -124,7 +130,7 @@ Eu jogo bastante, então fiz questão disto: com um jogo em tela cheia, o Dock s
 - **Internet:** só a letra da música, que vem do lrclib.net, e o assistente, se você escolher o Claude.
 - **Seus dados ficam no seu PC**, nas pastas `.island` e `.prism` do seu usuário. A chave do Claude, se você usar, fica ali sem senha, então não compartilhe essas pastas.
 
-**Para remover:** traga a setinha de volta, se tiver escondido, desligue tudo no Prism Central, inclusive **Abrir com o Windows**, e apague a pasta.
+**Para remover:** abra o instalador de novo e escolha **Remover**, ou use a lista de aplicativos do Windows. Se você usou o `Prism.zip`, traga a setinha de volta, se tiver escondido, desligue tudo no Prism Central, inclusive **Abrir com o Windows**, e apague a pasta.
 
 ## Quer mexer no código?
 

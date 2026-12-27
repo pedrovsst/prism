@@ -12,6 +12,10 @@ path = "src/main.rs"
 name = "PrismCentral"
 path = "src/central.rs"
 
+[[bin]]
+name = "Instalar"
+path = "src/install.rs"
+
 [build-dependencies]
 winresource = "0.1"
 
@@ -34,6 +38,7 @@ windows = { version = "0.61", features = [
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",
     "Win32_Security",
+    "Win32_Storage_Compression",
     "Win32_Storage_EnhancedStorage",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",

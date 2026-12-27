@@ -4,6 +4,7 @@ Esta pasta é um projeto Rust à parte da ilha, que mora na raiz do repositório
 
 - **Prism Central** (`PrismCentral.exe`): o app principal. Liga, desliga e configura as extensões.
 - **Prism Shell** (`PrismShell.exe`): extensão com Dock, menu Iniciar, Alt+Tab, pastas transparentes e os cuidados com a área de trabalho.
+- **Instalador** (`Instalar.exe`): instala, atualiza, começa do zero ou remove. Os programas vão dentro dele: `Instalar.exe --empacotar Instalar-Prism.exe PrismCentral.exe PrismShell.exe Prism.exe`.
 
 Rust e Win32 puro. Quem desenha é o processador, para gastar pouca memória. Compilar: `cargo build --release`. Testar: `cargo test`.
 

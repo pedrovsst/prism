@@ -14,6 +14,7 @@ pub mod glass;
 pub mod launcher;
 pub mod motion;
 pub mod popup;
+pub mod setup;
 pub mod surface;
 pub mod switcher;
 pub mod tiles;
