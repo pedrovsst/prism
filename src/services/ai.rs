@@ -186,6 +186,8 @@ fn keep_alive(cfg: &Config, value: Value, secs: u64) -> Res<()> {
 pub fn power_on(cfg: &Config) -> Res<()> {
     let up = || get(&format!("{}/", base(&cfg.local_url))).is_some();
     if !up() {
+        // O Ollama pode ter sido instalado com a ilha já aberta
+        crate::services::system::renew_env();
         Command::new("ollama")
             .arg("serve")
             .stdin(Stdio::null())

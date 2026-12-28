@@ -342,6 +342,10 @@ impl Shell {
         if cfg.pins.is_none() {
             cfg.pins = Some(apps::taskbar_pins());
         }
+        let own = central();
+        if let Some(pins) = cfg.pins.as_mut().filter(|_| own.exists()) {
+            apps::own_central(pins, &own.to_string_lossy());
+        }
         // Deixa o arquivo completo: o app principal muda uma linha de cada vez
         cfg.save();
         let host = if staged() {
@@ -693,8 +697,8 @@ impl Shell {
                 _ => {}
             }
         }
-        if let Some(d) = &mut self.dock {
-            d.tend();
+        if self.dock.as_mut().is_some_and(|d| d.tend()) {
+            self.save_pins();
         }
         if let Some(m) = &mut self.menu {
             m.tend();
@@ -946,6 +950,12 @@ impl Shell {
                 if let Some(d) = &mut self.dock {
                     d.reload_trash();
                 }
+            }
+        }
+        // Programas desinstalados, atualizados ou que mudaram de pasta
+        if self.ticks % 10 == 2 && !self.gaming() && !staged() {
+            if let Some(d) = &mut self.dock {
+                d.look_over();
             }
         }
         self.refresh();

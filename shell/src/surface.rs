@@ -207,6 +207,12 @@ impl Surface {
         }
     }
 
+    /// Sem janela nenhuma, para os testes.
+    #[cfg(test)]
+    pub fn nowhere() -> Self {
+        Self::around(nowhere(), false)
+    }
+
     pub fn place(&mut self, x: i32, y: i32, w: i32, h: i32) {
         let (dx, dy) = (x - self.x, y - self.y);
         (self.x, self.y) = (x, y);

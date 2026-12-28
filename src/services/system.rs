@@ -98,8 +98,50 @@ pub fn restart() {
 
 // ---------- programas ----------
 
+/// Renova as variáveis de ambiente (o PATH, por exemplo) com o que o Windows tem agora. Quem é aberto herda as
+/// nossas, e as nossas são de quando a ilha ligou: um terminal aberto por ela não acharia um programa instalado
+/// depois. As que só este processo tem continuam como estão.
+pub fn renew_env() {
+    for (name, value) in current_env() {
+        // No Windows isto pode ser feito com outras linhas em execução
+        unsafe { std::env::set_var(name, value) };
+    }
+}
+
+/// As variáveis que um programa receberia se a pessoa entrasse no Windows agora.
+fn current_env() -> Vec<(String, String)> {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{TOKEN_DUPLICATE, TOKEN_QUERY};
+    use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut out = vec![];
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut token).is_err() {
+            return out;
+        }
+        let mut block = std::ptr::null_mut();
+        if CreateEnvironmentBlock(&mut block, Some(token), false).is_ok() {
+            // Textos `nome=valor` em sequência; um vazio marca o fim
+            let mut at = block as *const u16;
+            while *at != 0 {
+                let line = PCWSTR(at);
+                at = at.add(line.len() + 1);
+                let Ok(line) = line.to_string() else { continue };
+                if let Some((name, value)) = line.split_once('=').filter(|l| !l.0.is_empty()) {
+                    out.push((name.into(), value.into()));
+                }
+            }
+            let _ = DestroyEnvironmentBlock(block);
+        }
+        let _ = CloseHandle(token);
+    }
+    out
+}
+
 /// Abre um .exe, atalho, arquivo ou endereço como "ms-screenclip:".
 pub fn launch(target: &str) -> Result<(), String> {
+    renew_env();
     // Caminhos salvos pela versão em Python usam "/"; endereços como https:// ficam como estão
     let target_h =
         HSTRING::from(if target.contains("://") { target.into() } else { target.replace('/', "\\") });
@@ -200,6 +242,7 @@ pub fn keep_awake(on: bool) {
 
 /// Abre um terminal e roda o comando nele. A janela fica aberta para ver o resultado.
 pub fn run_command(cmd: &str) -> Result<(), String> {
+    renew_env();
     let args = HSTRING::from(format!("/k {cmd}"));
     let home = HSTRING::from(std::env::var("USERPROFILE").unwrap_or_default());
     let r = unsafe { ShellExecuteW(None, w!("open"), w!("cmd.exe"), &args, &home, SW_SHOWNORMAL) };
@@ -504,6 +547,18 @@ mod tests {
         let (hour, day) = clock();
         assert!(hour.len() == 5 && day.contains(" de "));
         assert!((1..=60).contains(&secs_to_next_minute()));
+    }
+
+    #[test]
+    fn opened_programs_get_the_current_path() {
+        unsafe {
+            std::env::set_var("Path", r"C:\antigo");
+            std::env::set_var("PRISM_SO_DAQUI", "1");
+        }
+        renew_env();
+        let path = std::env::var("Path").unwrap().to_lowercase();
+        assert!(path.contains(r"\system32") && !path.contains(r"c:\antigo"), "{path}");
+        assert_eq!(std::env::var("PRISM_SO_DAQUI").as_deref(), Ok("1"));
     }
 
     #[test]

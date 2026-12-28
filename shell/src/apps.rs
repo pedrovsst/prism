@@ -8,16 +8,21 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::Security::{TOKEN_DUPLICATE, TOKEN_QUERY};
 use windows::Win32::Storage::EnhancedStorage::{PKEY_FileDescription, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
+use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR, w};
 
 pub const APPS_FOLDER: &str = r"shell:AppsFolder\";
+
+/// Pasta em que o Windows pôs um programa da Loja (`System.AppUserModel.PackageInstallPath`)
+const PACKAGE_PATH: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 15 };
 
 /// Programa dono de uma janela.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,8 +51,109 @@ pub fn pid_of(hwnd: HWND) -> u32 {
 
 /// Caminho comparável: minúsculo e sem a pasta da versão (`app-1.2.3`), que muda a cada atualização.
 pub fn normal(path: &str) -> String {
-    let versioned = |p: &str| p.strip_prefix("app-").is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()));
     path.to_lowercase().split('\\').filter(|p| !versioned(p)).collect::<Vec<_>>().join("\\")
+}
+
+/// Pasta de uma versão, como `app-1.2.3`?
+fn versioned(part: &str) -> bool {
+    part.strip_prefix("app-").is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// O mesmo programa na pasta da versão mais nova, se o caminho tiver uma pasta de versão.
+fn newest(path: &str) -> Option<String> {
+    let parts: Vec<&str> = path.split('\\').collect();
+    let at = parts.iter().position(|p| versioned(&p.to_lowercase()))?;
+    let (dir, rest) = (parts[..at].join("\\"), parts[at + 1..].join("\\"));
+    let number = |v: &str| v.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect::<Vec<u64>>();
+    let names = std::fs::read_dir(&dir).ok()?.flatten().map(|f| f.file_name().to_string_lossy().into_owned());
+    let all = names.filter(|n| versioned(&n.to_lowercase())).map(|n| (number(&n), format!("{dir}\\{n}\\{rest}")));
+    all.filter(|v| std::path::Path::new(&v.1).is_file()).max().map(|v| v.1)
+}
+
+/// O que o disco diz de um programa do Dock.
+#[derive(Clone, PartialEq, Debug)]
+pub enum State {
+    /// Está lá. O texto muda quando o programa é trocado por outra versão
+    There(String),
+    /// Continua no PC, mas agora se abre por este caminho
+    Moved(String),
+    Missing,
+    /// Não dá para saber: o disco dele pode estar desligado
+    Unknown,
+}
+
+/// Data e tamanho de um arquivo. Numa pasta não valem: mudam com o que há dentro, e o ícone é o mesmo.
+fn stamp(path: &str) -> Option<String> {
+    let m = std::fs::metadata(path).ok()?;
+    Some(if m.is_dir() { path.into() } else { format!("{path}|{:?}|{}", m.modified().ok(), m.len()) })
+}
+
+/// Confere se um programa ainda existe. Lê o disco: só fora da linha do desenho.
+pub fn state_of(id: &str, launch: &str) -> State {
+    if launch.starts_with("shell:") {
+        let Ok(it) = item(launch) else {
+            return if launch.starts_with(APPS_FOLDER) { State::Missing } else { State::Unknown };
+        };
+        // Nos da Loja a pasta traz a versão; nos outros vale o arquivo para onde o atalho aponta
+        let read = |key| unsafe { it.GetString(key) }.map(take).unwrap_or_default();
+        let file = read(&PKEY_Link_TargetParsingPath);
+        return State::There(format!("{}|{}", read(&PACKAGE_PATH), stamp(&file).unwrap_or_default()));
+    }
+    // Só caminhos de um disco deste PC; endereços e pastas da rede ficam como estão
+    let local = |p: &str| p.as_bytes().get(1..3) == Some(b":\\");
+    if !local(launch) {
+        return State::Unknown;
+    }
+    let lost = |p: &str| if std::path::Path::new(&p[..3]).exists() { State::Missing } else { State::Unknown };
+    let newer = |p: &str| newest(p).filter(|n| !n.eq_ignore_ascii_case(p));
+    if let Some(n) = newer(launch) {
+        return State::Moved(n);
+    }
+    let Some(own) = stamp(launch) else {
+        // O atalho foi apagado, mas o programa não
+        return if local(id) && std::path::Path::new(id).is_file() { State::Moved(id.into()) } else { lost(launch) };
+    };
+    let target = if launch.to_lowercase().ends_with(".lnk") { follow(launch).map(|f| f.0).unwrap_or_default() } else { String::new() };
+    if !local(&target) {
+        return State::There(own);
+    }
+    match stamp(&target) {
+        Some(t) => State::There(format!("{own}|{t}")),
+        None => newer(&target).map_or_else(|| lost(&target), State::Moved),
+    }
+}
+
+/// Confere vários de uma vez, em outra linha de execução. Cada resposta traz o que foi perguntado.
+pub fn states(all: Vec<(String, String)>) -> Receiver<Vec<(String, String, State)>> {
+    let (tx, rx) = channel();
+    let main = unsafe { GetCurrentThreadId() };
+    std::thread::spawn(move || {
+        let _ = tx.send(with_com(|| {
+            all.into_iter()
+                .map(|(id, launch)| {
+                    let s = state_of(&id, &launch);
+                    (id, launch, s)
+                })
+                .collect()
+        }));
+        wake(main);
+    });
+    rx
+}
+
+/// O Prism Central fixado é o desta cópia do Prism: depois de instalar em outra pasta, o antigo ficaria para trás.
+pub fn own_central(pins: &mut Vec<Pin>, central: &str) {
+    let id = normal(central);
+    let is = |p: &Pin| p.id.ends_with(r"\prismcentral.exe");
+    let Some(at) = pins.iter().position(|p| p.id == id).or_else(|| pins.iter().position(is)) else { return };
+    if pins[at].id != id {
+        (pins[at].id, pins[at].launch) = (id.clone(), central.into());
+    }
+    let mut n = 0;
+    pins.retain(|p| {
+        n += 1;
+        n - 1 == at || !is(p)
+    });
 }
 
 /// Programas em que a janela é de um arquivo e o atalho abre outro.
@@ -563,7 +669,45 @@ pub fn admin(exe: &std::path::Path, args: &str) -> bool {
     }
 }
 
+/// Renova as variáveis de ambiente (o PATH, por exemplo) com o que o Windows tem agora. Quem é aberto herda as
+/// nossas, e as nossas são de quando o Prism ligou: um terminal aberto pelo Dock não acharia um programa
+/// instalado depois. As que só este processo tem continuam como estão.
+pub fn renew_env() {
+    for (name, value) in current_env() {
+        // No Windows isto pode ser feito com outras linhas em execução
+        unsafe { std::env::set_var(name, value) };
+    }
+}
+
+/// As variáveis que um programa receberia se a pessoa entrasse no Windows agora.
+fn current_env() -> Vec<(String, String)> {
+    let mut out = vec![];
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut token).is_err() {
+            return out;
+        }
+        let mut block = std::ptr::null_mut();
+        if CreateEnvironmentBlock(&mut block, Some(token), false).is_ok() {
+            // Textos `nome=valor` em sequência; um vazio marca o fim
+            let mut at = block as *const u16;
+            while *at != 0 {
+                let line = PCWSTR(at);
+                at = at.add(line.len() + 1);
+                let Ok(line) = line.to_string() else { continue };
+                if let Some((name, value)) = line.split_once('=').filter(|l| !l.0.is_empty()) {
+                    out.push((name.into(), value.into()));
+                }
+            }
+            let _ = DestroyEnvironmentBlock(block);
+        }
+        let _ = CloseHandle(token);
+    }
+    out
+}
+
 pub fn open_now(target: &str, show: SHOW_WINDOW_CMD) -> bool {
+    renew_env();
     unsafe {
         if target.starts_with(APPS_FOLDER) {
             // Alguns identificadores são caminhos ou endereços: abrir pelo item em si evita que o texto seja mal lido
@@ -747,6 +891,103 @@ fn target_id(path: &str, args: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quem_abre_recebe_o_path_de_agora() {
+        unsafe {
+            std::env::set_var("Path", r"C:\antigo");
+            std::env::set_var("PRISM_SO_DAQUI", "1");
+        }
+        renew_env();
+        let path = std::env::var("Path").unwrap().to_lowercase();
+        assert!(path.contains(r"\system32") && !path.contains(r"c:\antigo"), "{path}");
+        assert_eq!(std::env::var("PRISM_SO_DAQUI").as_deref(), Ok("1"), "as que só este processo tem ficam");
+    }
+
+    /// Pasta só deste teste, apagada no fim.
+    struct Temp(std::path::PathBuf);
+
+    impl Temp {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("prism-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Temp(dir)
+        }
+
+        fn file(&self, name: &str, from: &str) -> String {
+            let to = self.0.join(name);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(format!(r"C:\Windows\System32\{from}"), &to).unwrap();
+            to.to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn programa_que_sai_do_pc_e_percebido() {
+        let t = Temp::new("some");
+        let p = t.file("a.exe", "charmap.exe");
+        let see = |p: &str| with_com(|| state_of(&normal(p), p));
+        let State::There(first) = see(&p) else { panic!("{:?}", see(&p)) };
+        assert_eq!(see(&p), State::There(first.clone()), "parado, não muda");
+        t.file("a.exe", "calc.exe");
+        assert!(matches!(see(&p), State::There(s) if s != first), "versão nova");
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(see(&p), State::Missing);
+        // Atalho apagado com o programa no lugar
+        let p = t.file("b.exe", "charmap.exe");
+        assert_eq!(with_com(|| state_of(&normal(&p), &format!("{p}.lnk"))), State::Moved(normal(&p)));
+        // Disco desligado, rede e endereços: não dá para dizer que sumiu
+        let free = (b'D'..=b'Z').map(|c| format!("{}:\\", c as char)).find(|d| !std::path::Path::new(d).exists()).unwrap();
+        for p in [&*format!("{free}x.exe"), r"\\pc\x.exe", "https://x.com/a", "shell:RecycleBinFolder\\x"] {
+            assert!(!matches!(see(p), State::Missing | State::Moved(_)), "{p}");
+        }
+        assert_eq!(see(r"shell:AppsFolder\Nao.Existe_123!App"), State::Missing);
+        assert!(matches!(see(r"C:\Windows\Fonts"), State::There(_)));
+    }
+
+    #[test]
+    fn versao_em_outra_pasta_e_seguida() {
+        let t = Temp::new("versao");
+        let old = t.file(r"app-1.9.0\a.exe", "charmap.exe");
+        assert!(matches!(state_of("", &old), State::There(_)));
+        let new = t.file(r"app-1.10.0\a.exe", "charmap.exe");
+        std::fs::create_dir_all(t.0.join("app-2.0.0")).unwrap(); // ainda sendo copiada
+        assert_eq!(state_of("", &old), State::Moved(new.clone()), "com a velha ainda no disco");
+        std::fs::remove_dir_all(t.0.join("app-1.9.0")).unwrap();
+        assert_eq!(state_of("", &old), State::Moved(new.clone()));
+        assert!(matches!(state_of("", &new), State::There(_)));
+    }
+
+    #[test]
+    fn icone_de_um_programa_trocado_e_o_novo() {
+        let t = Temp::new("icone");
+        let p = t.file("a.exe", "charmap.exe");
+        let see = || with_com(|| icon_px(&p, 48)).unwrap();
+        let first = see();
+        t.file("a.exe", "mspaint.exe");
+        assert!(see() != first);
+    }
+
+    #[test]
+    fn central_fixado_e_o_desta_copia() {
+        let new = r"C:\P\PrismCentral.exe";
+        let named = Pin { name: "Meu".into(), ..Pin::new(r"c:\velho\prismcentral.exe", r"C:\x.lnk") };
+        let mut p = vec![Pin::new("a", "a"), named, Pin::new("b", "b")];
+        own_central(&mut p, new);
+        assert_eq!((p.len(), &*p[1].id, &*p[1].launch, &*p[1].name), (3, r"c:\p\prismcentral.exe", new, "Meu"));
+        p.push(Pin::new(r"c:\velho\prismcentral.exe", ""));
+        own_central(&mut p, new);
+        assert_eq!(p.len(), 3, "não fica repetido");
+        let mut none = vec![Pin::new("a", "a")];
+        own_central(&mut none, new);
+        assert_eq!(none.len(), 1, "quem não o fixou continua sem ele");
+    }
 
     #[test]
     fn versao_nao_muda_o_programa() {

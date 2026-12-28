@@ -229,6 +229,7 @@ impl IDropTarget_Impl for Target_Impl {
             if let Some((_, t, _)) = into {
                 *effect = allowed;
                 let _ = AllowSetForegroundWindow();
+                crate::apps::renew_env();
                 t.Drop(d, keys, *pt, effect)?;
             }
         }

@@ -1,6 +1,6 @@
 [package]
 name = "prism-shell"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 description = "Prism Central e a extensão com Dock e barra de menus de vidro líquido"
 
@@ -44,6 +44,7 @@ windows = { version = "0.61", features = [
     "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Environment",
     "Win32_System_Variant",
     "Win32_System_LibraryLoader",
     "Win32_System_Ole",

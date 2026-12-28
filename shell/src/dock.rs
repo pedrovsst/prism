@@ -1,5 +1,5 @@
 //! O Dock: ícones que reagem ao ponteiro, se mexem ao abrir programas e podem ser arrastados e editados.
-use crate::apps::{Job, Loader, Owner};
+use crate::apps::{Job, Loader, Owner, State};
 use crate::config::{Config, LINE, Pin};
 use crate::drop::Zone;
 use crate::glass::{self, Canvas, Icon, Rect, Shape, Style};
@@ -7,6 +7,7 @@ use crate::motion::{Feel, Spring};
 use crate::surface::{Font, Surface, Text};
 use crate::sys::{Reserve, screen};
 use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, RECT};
 
@@ -36,6 +37,10 @@ pub struct Item {
     bounce: f32,
     /// Saindo do Dock: some quando a animação terminar
     pub gone: bool,
+    /// Conferências seguidas em que o programa não estava no PC
+    missing: u8,
+    /// Como o arquivo dele estava na última conferência
+    seen: Option<String>,
     /// Está sendo arrastado para cá e ainda não foi solto
     guest: bool,
     /// 0 fora, 1 no lugar
@@ -69,6 +74,8 @@ impl Item {
             loaded: ready,
             bounce: 0.0,
             gone: false,
+            missing: 0,
+            seen: None,
             guest: false,
             show,
             slip: zero,
@@ -83,6 +90,11 @@ impl Item {
     /// Já tem o que mostrar?
     pub fn ready(&self) -> bool {
         self.loaded && (self.icon.is_some() || matches!(self.kind, Kind::Line | Kind::Add | Kind::Done))
+    }
+
+    /// Fixado, mas o programa saiu do PC. Fica guardado sem aparecer: se voltar, volta para o mesmo lugar.
+    fn absent(&self) -> bool {
+        self.pinned && self.gone
     }
 
     /// Pode ser mudado de lugar, renomeado e removido.
@@ -112,6 +124,8 @@ const REACH: f32 = 2.5;
 const JUMP: f32 = 0.62;
 /// Duração de um pulo
 const BEAT: f32 = 0.52;
+/// Conferências sem achar o programa até o ícone sair: uma só pode ter caído no meio de uma atualização
+const LOST: u8 = 2;
 pub const TRASH: &str = "shell:RecycleBinFolder";
 const START: &str = "inicio";
 
@@ -167,6 +181,8 @@ pub struct Dock {
     style: Style,
     feel: Feel,
     loader: Loader,
+    /// Conferência dos programas em andamento, noutra linha de execução
+    looking: Option<Receiver<Vec<(String, String, State)>>>,
     pub mouse: Option<(f32, f32)>,
     /// O ponteiro, na horizontal, alisado: o mouse manda posições aos trancos. Quando ele sai, fica no
     /// último lugar, e os ícones encolhem ali mesmo
@@ -201,7 +217,10 @@ pub struct Dock {
 
 impl Dock {
     pub fn new(cfg: &Config, k: f32) -> windows::core::Result<Self> {
-        let s = Surface::new(crate::class(), "Prism Shell Dock")?;
+        Ok(Self::on(Surface::new(crate::class(), "Prism Shell Dock")?, cfg, k))
+    }
+
+    fn on(s: Surface, cfg: &Config, k: f32) -> Self {
         let mut d = Dock {
             s,
             reserve: None,
@@ -212,6 +231,7 @@ impl Dock {
             style: cfg.style(),
             feel: cfg.feel(),
             loader: Loader::new(),
+            looking: None,
             mouse: None,
             glide: Spring::at(0.0),
             hover: Spring::at(0.0),
@@ -239,7 +259,7 @@ impl Dock {
         }
         d.fixtures(Spring::at(1.0));
         d.place();
-        Ok(d)
+        d
     }
 
     fn item_of(&self, pin: Pin, pinned: bool, show: Spring) -> Item {
@@ -364,7 +384,7 @@ impl Dock {
         };
         // Folga para a onda e para mais alguns ícones: mudar o tamanho da janela a cada um que entra custaria caro
         let cell = self.unit() + self.gap();
-        let full: f32 = self.items.iter().map(|i| if i.kind == Kind::Line { cell * 0.5 } else { cell }).sum::<f32>() + self.end() * 2.0;
+        let full: f32 = self.items.iter().filter(|i| !i.absent()).map(|i| if i.kind == Kind::Line { cell * 0.5 } else { cell }).sum::<f32>() + self.end() * 2.0;
         let more = if self.grows() { self.unit() * self.power() * 2.8 } else { 0.0 } + 150.0 * self.k;
         let step = cell * 4.0;
         let w = (((full + more) / step).ceil() * step).ceil() as i32;
@@ -492,7 +512,7 @@ impl Dock {
     pub fn spots(&self) -> Vec<(String, i32, i32)> {
         let y = self.top() + (self.pill_h() / 2.0) as i32;
         let mid = |i: &Item, left: f32| self.s.x + (left + self.width_of(i) / 2.0) as i32;
-        self.items.iter().zip(self.lefts()).map(|(i, left)| (i.pin.id.clone(), mid(i, left), y)).collect()
+        self.items.iter().zip(self.lefts()).filter(|(i, _)| !(i.absent() && i.show.done())).map(|(i, left)| (i.pin.id.clone(), mid(i, left), y)).collect()
     }
 
     /// Um vídeo tomou a tela, ou acabou. A espera do ponteiro na borda recomeça do zero.
@@ -542,12 +562,59 @@ impl Dock {
         }
     }
 
-    /// Põe nos lugares as imagens que chegaram.
-    pub fn tend(&mut self) {
+    /// Põe nos lugares o que as outras linhas terminaram. Devolve se algum fixado passou a abrir por outro caminho.
+    pub fn tend(&mut self) -> bool {
         let (size, _) = self.icon_sizes();
         for l in self.loader.take() {
             self.receive(l, size);
         }
+        match self.looking.as_ref().map(|l| l.try_recv()) {
+            Some(Ok(all)) => {
+                self.looking = None;
+                self.learn(all)
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.looking = None;
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Pede para conferir se os programas ainda estão no PC e se mudaram. A resposta chega depois, em `tend`.
+    pub fn look_over(&mut self) {
+        if self.looking.is_none() {
+            let apps = self.items.iter().filter(|i| i.kind == Kind::App && !i.guest && !i.pin.launch.is_empty());
+            self.looking = Some(crate::apps::states(apps.map(|i| (i.pin.id.clone(), i.pin.launch.clone())).collect()));
+        }
+    }
+
+    /// Usa o que a conferência achou. Quem sumiu sai na próxima atualização da lista.
+    fn learn(&mut self, all: Vec<(String, String, State)>) -> bool {
+        let (mut again, mut moved) = (vec![], false);
+        for (id, launch, state) in all {
+            // Pode ter mudado enquanto era conferido
+            let Some(i) = self.items.iter_mut().find(|i| i.pin.id == id && i.pin.launch == launch) else { continue };
+            let back = i.missing >= LOST;
+            match state {
+                State::There(now) => {
+                    i.missing = 0;
+                    if i.seen.as_ref().is_some_and(|was| *was != now) || back {
+                        again.push(id);
+                    }
+                    i.seen = Some(now);
+                }
+                State::Moved(to) => {
+                    (i.missing, i.seen, i.pin.launch) = (0, None, to);
+                    moved |= i.pinned;
+                    again.push(id);
+                }
+                State::Missing => i.missing = (i.missing + 1).min(LOST),
+                State::Unknown => {}
+            }
+        }
+        again.iter().for_each(|id| self.load(id));
+        moved
     }
 
     fn receive(&mut self, l: crate::apps::Loaded, size: i32) {
@@ -556,7 +623,8 @@ impl Dock {
             return;
         }
         let Some(i) = self.items.iter_mut().find(|i| i.pin.id == l.key) else { return };
-        i.icon = l.icon;
+        // Lido no meio de uma atualização pode vir vazio: vale o que já estava
+        i.icon = l.icon.or(i.icon.take());
         i.loaded = true;
         i.fade.to = 1.0;
         if i.kind == Kind::App {
@@ -630,6 +698,7 @@ impl Dock {
     /// Atualiza as janelas de cada programa. `front` é o que está em uso.
     pub fn sync(&mut self, open: &[(HWND, Owner)], front: &str) {
         let before: Vec<(usize, bool)> = self.items.iter().map(|i| (i.windows.len(), i.gone)).collect();
+        let absent = self.items.iter().filter(|i| i.absent()).count();
         for i in &mut self.items {
             i.windows.clear();
         }
@@ -648,7 +717,7 @@ impl Dock {
         }
         for i in self.items.iter_mut().filter(|i| i.kind == Kind::App) {
             let open = !i.windows.is_empty();
-            i.gone = !open && !i.pinned && !i.guest;
+            i.gone = !open && !i.guest && (!i.pinned || i.missing >= LOST);
             i.show.to = if i.gone { 0.0 } else { 1.0 };
             i.mark.to = if !open { 0.0 } else if i.pin.id == front { 2.0 } else { 1.0 };
             // Abriu: termina o movimento atual e para
@@ -661,7 +730,7 @@ impl Dock {
             eprintln!("{:?}", self.items.iter().map(|i| (&i.pin.id, i.windows.len())).collect::<Vec<_>>());
         }
         let after: Vec<(usize, bool)> = self.items.iter().map(|i| (i.windows.len(), i.gone)).collect();
-        if before.len() != after.len() {
+        if before.len() != after.len() || absent != self.items.iter().filter(|i| i.absent()).count() {
             self.place();
         }
         self.dirty |= before != after;
@@ -702,7 +771,7 @@ impl Dock {
                 Some(at) => d.items.remove(at),
                 None => d.item_of(pin.clone(), true, Spring::from(0.0, 1.0)),
             };
-            (item.pinned, item.gone, item.show.to) = (true, false, 1.0);
+            (item.pinned, item.gone, item.missing, item.show.to) = (true, false, 0, 1.0);
             let last = d.slot(true);
             d.items.insert(near.unwrap_or(last).clamp(first.min(last), last), item);
         });
@@ -834,7 +903,7 @@ impl Dock {
                     }
                     None => d.item_of(p.clone(), true, Spring::from(0.0, 1.0)),
                 };
-                (item.pinned, item.guest, item.gone, item.show.to) = (true, false, false, 1.0);
+                (item.pinned, item.guest, item.gone, item.missing, item.show.to) = (true, false, false, 0, 1.0);
                 to = to.min(d.items.len());
                 d.items.insert(to, item);
                 to += 1;
@@ -1077,7 +1146,7 @@ impl Dock {
         let named = want.map(|i| self.items[i].pin.id.clone());
         // Quem terminou de sair deixa a lista
         let n = self.items.len();
-        self.items.retain(|i| !(i.gone && i.show.done()));
+        self.items.retain(|i| i.pinned || !(i.gone && i.show.done()));
         if self.items.len() != n {
             self.place();
             moving = true;
@@ -1153,7 +1222,7 @@ impl Dock {
         let held = self.drag.as_ref().filter(|d| d.moving).map(|d| (d.id.clone(), (d.at.0 - d.grab.0, d.at.1 - d.grab.1), d.out));
         for (i, item) in self.items.iter().enumerate() {
             let cell = &l.cells[i];
-            if held.as_ref().is_some_and(|h| h.0 == item.pin.id) {
+            if held.as_ref().is_some_and(|h| h.0 == item.pin.id) || item.absent() && item.show.done() {
                 continue;
             }
             self.mark(&mut c, &l, item, cell, ink);
@@ -1358,6 +1427,61 @@ fn start_px(size: i32) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Um Dock sem janela nem tela, com estes programas fixados.
+    fn dock(ids: &[&str]) -> Dock {
+        let cfg = Config { pins: Some(ids.iter().map(|i| Pin::new(*i, *i)).collect()), ..Default::default() };
+        Dock::on(Surface::nowhere(), &cfg, 1.0)
+    }
+
+    fn shown(d: &mut Dock) -> Vec<String> {
+        for _ in 0..200 {
+            d.step(0.02);
+        }
+        d.spots().into_iter().map(|s| s.0).filter(|s| s.len() == 1).collect()
+    }
+
+    fn told(d: &mut Dock, id: &str, s: State) -> bool {
+        let launch = d.items.iter().find(|i| i.pin.id == id).unwrap().pin.launch.clone();
+        let moved = d.learn(vec![(id.into(), launch, s)]);
+        d.sync(&[], "");
+        moved
+    }
+
+    #[test]
+    fn desinstalado_sai_e_volta_para_o_mesmo_lugar() {
+        let mut d = dock(&["a", "b", "c"]);
+        assert_eq!(shown(&mut d), ["a", "b", "c"]);
+        let wide = d.total();
+        told(&mut d, "b", State::Missing);
+        assert_eq!(shown(&mut d), ["a", "b", "c"], "uma falta só pode ser uma atualização");
+        told(&mut d, "b", State::Unknown);
+        assert_eq!(shown(&mut d), ["a", "b", "c"], "sem saber, nada muda");
+        told(&mut d, "b", State::Missing);
+        assert_eq!(shown(&mut d), ["a", "c"]);
+        assert!(d.total() < wide, "não fica um buraco");
+        assert_eq!(d.pins().len(), 3, "continua guardado");
+        told(&mut d, "b", State::There("1".into()));
+        assert_eq!(shown(&mut d), ["a", "b", "c"]);
+        // Aberto, aparece de qualquer jeito
+        for _ in 0..2 {
+            told(&mut d, "b", State::Missing);
+        }
+        d.sync(&[(HWND(1 as _), Owner { id: "b".into(), launch: "b".into() })], "b");
+        assert_eq!(shown(&mut d), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn caminho_novo_fica_guardado() {
+        let mut d = dock(&["a", "b"]);
+        assert!(!told(&mut d, "a", State::There("1".into())));
+        assert!(told(&mut d, "a", State::Moved("novo".into())));
+        assert_eq!(d.pins()[0].launch, "novo");
+        // Resposta de uma pergunta antiga não vale
+        d.learn(vec![("a".into(), "a".into(), State::Missing); 3]);
+        d.sync(&[], "");
+        assert_eq!(shown(&mut d), ["a", "b"]);
+    }
 
     #[test]
     fn todo_efeito_comeca_e_termina_no_lugar() {
